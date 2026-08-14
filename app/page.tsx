@@ -4,6 +4,8 @@ import { useMemo, useState } from "react"
 import {
   Check,
   ChevronDown,
+  Eye,
+  EyeOff,
   ChevronRight,
   Lock,
   Plus,
@@ -55,6 +57,7 @@ function Listing({
   onAdd,
   onOpen,
   onToggleStatus,
+  onRemove,
 }: {
   configured: Partner[]
   activeType: string
@@ -62,6 +65,7 @@ function Listing({
   onAdd: () => void
   onOpen: (p: Partner) => void
   onToggleStatus: (id: number) => void
+  onRemove: (p: Partner) => void
 }) {
   const partnersForType = configured.filter((p) => p.type === activeType)
   return (
@@ -163,7 +167,15 @@ function Listing({
                     </span>
                     <Toggle on={p.enabled} onClick={() => onToggleStatus(p.id)} />
                     <button
+                      onClick={() => onRemove(p)}
+                      aria-label={`Remove ${p.name} integration`}
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                    <button
                       onClick={() => onOpen(p)}
+                      aria-label={`Open ${p.name} integration`}
                       className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-50 hover:text-slate-600"
                     >
                       <ChevronRight className="h-5 w-5" />
@@ -336,7 +348,6 @@ function StoreMapping({
   lockedOutlets: Record<string, number>
 }) {
   const [building, setBuilding] = useState(false)
-  const [groupName, setGroupName] = useState("")
   const [picked, setPicked] = useState<Record<string, boolean>>({})
   const [branchCodes, setBranchCodes] = useState<Record<string, string>>({})
   const [activeCity, setActiveCity] = useState(Object.keys(CITIES)[0])
@@ -347,12 +358,10 @@ function StoreMapping({
   const missingBranchCodes = requiresBranchCode
     ? selectedOutlets.filter((o) => !(branchCodes[o] && branchCodes[o].trim()))
     : []
-  const canSave =
-    !!groupName.trim() && selectedOutlets.length > 0 && missingBranchCodes.length === 0
+  const canSave = selectedOutlets.length > 0 && missingBranchCodes.length === 0
 
   const reset = () => {
     setBuilding(false)
-    setGroupName("")
     setPicked({})
     setBranchCodes({})
   }
@@ -361,7 +370,7 @@ function StoreMapping({
     if (!canSave) return
     const codes: Record<string, string> = {}
     if (requiresBranchCode) selectedOutlets.forEach((o) => (codes[o] = branchCodes[o].trim()))
-    setGroups([...groups, { name: groupName.trim(), outlets: selectedOutlets, branchCodes: codes }])
+    setGroups([...groups, { name: `Store group ${groups.length + 1}`, outlets: selectedOutlets, branchCodes: codes }])
     reset()
   }
 
@@ -419,13 +428,6 @@ function StoreMapping({
 
       {building && (
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <input
-            value={groupName}
-            onChange={(e) => setGroupName(e.target.value)}
-            placeholder="Group name (e.g. North India stores)"
-            className="mb-4 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-          />
-
           {requiresBranchCode && (
             <div className="mb-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
@@ -558,6 +560,7 @@ function PartnerModal({
   const schema = partnerName ? PARTNER_SCHEMA[type]?.[partnerName] : null
 
   const [auth, setAuth] = useState<Record<string, string>>(existing?.auth || {})
+  const [revealedAuth, setRevealedAuth] = useState<Record<string, boolean>>({})
   const [configs, setConfigs] = useState<Record<string, unknown>>(existing?.configs || {})
   const [groups, setGroups] = useState<Group[]>(existing?.groups || [])
 
@@ -702,13 +705,27 @@ function PartnerModal({
                           {f.oneTime && <span className="font-medium text-slate-400"> · one-time</span>}
                           {f.optional && <span className="font-medium text-slate-400"> (optional)</span>}
                         </label>
-                        <input
-                          type={f.secret ? "password" : "text"}
-                          value={auth[f.key] || ""}
-                          placeholder={`Enter ${f.label.toLowerCase()}`}
-                          onChange={(e) => setAuth({ ...auth, [f.key]: e.target.value })}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                        />
+                        <div className="relative">
+                          <input
+                            type={f.secret && !revealedAuth[f.key] ? "password" : "text"}
+                            value={auth[f.key] || ""}
+                            placeholder={`Enter ${f.label.toLowerCase()}`}
+                            onChange={(e) => setAuth({ ...auth, [f.key]: e.target.value })}
+                            className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 pr-12 text-sm outline-none placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                          />
+                          {f.secret && (
+                            <button
+                              type="button"
+                              aria-label={revealedAuth[f.key] ? `Mask ${f.label}` : `Reveal ${f.label}`}
+                              onClick={() =>
+                                setRevealedAuth({ ...revealedAuth, [f.key]: !revealedAuth[f.key] })
+                              }
+                              className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                            >
+                              {revealedAuth[f.key] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                            </button>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -758,12 +775,42 @@ function PartnerModal({
   )
 }
 
+/* -------------------------- removal confirmation ------------------------- */
+function RemoveIntegrationModal({
+  partner,
+  onCancel,
+  onConfirm,
+}: {
+  partner: Partner
+  onCancel: () => void
+  onConfirm: () => void
+}) {
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
+      <div role="dialog" aria-modal="true" aria-labelledby="remove-title" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+        <div className="flex h-11 w-11 items-center justify-center rounded-full bg-red-50 text-red-600">
+          <Trash2 className="h-5 w-5" />
+        </div>
+        <h2 id="remove-title" className="mt-4 text-lg font-bold text-slate-900">Remove integration?</h2>
+        <p className="mt-2 text-sm leading-6 text-slate-500">
+          This will remove <span className="font-semibold text-slate-700">{partner.name}</span>, its credentials, configuration, and store mappings from this dashboard.
+        </p>
+        <div className="mt-6 flex justify-end gap-3">
+          <button onClick={onCancel} className="rounded-full border border-slate-200 px-5 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
+          <button onClick={onConfirm} className="rounded-full bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-700">Remove integration</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /* --------------------------------- shell -------------------------------- */
 export default function Dashboard() {
   const [brand, setBrand] = useState(BRANDS[0])
   const [activeType, setActiveType] = useState("POS Integrations")
   const [configured, setConfigured] = useState<Partner[]>(INITIAL_PARTNERS)
   const [modal, setModal] = useState<{ type: string; existing: Partner | null } | null>(null)
+  const [removeTarget, setRemoveTarget] = useState<Partner | null>(null)
 
   const savePartner = (p: Partial<Partner> & { type: string; name: string }) => {
     setConfigured((prev) => {
@@ -820,6 +867,7 @@ export default function Dashboard() {
           onToggleStatus={(id) =>
             setConfigured((prev) => prev.map((x) => (x.id === id ? { ...x, enabled: !x.enabled } : x)))
           }
+          onRemove={(p) => setRemoveTarget(p)}
         />
       </main>
 
@@ -830,6 +878,16 @@ export default function Dashboard() {
           configured={configured}
           onClose={() => setModal(null)}
           onSave={savePartner}
+        />
+      )}
+      {removeTarget && (
+        <RemoveIntegrationModal
+          partner={removeTarget}
+          onCancel={() => setRemoveTarget(null)}
+          onConfirm={() => {
+            setConfigured((prev) => prev.filter((p) => p.id !== removeTarget.id))
+            setRemoveTarget(null)
+          }}
         />
       )}
     </div>
