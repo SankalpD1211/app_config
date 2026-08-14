@@ -7,7 +7,9 @@ import {
   Eye,
   EyeOff,
   ChevronRight,
+  Layers,
   Lock,
+  Pencil,
   Plus,
   Search,
   ShieldCheck,
@@ -22,8 +24,8 @@ import {
   PARTNER_SCHEMA,
   STEPS,
   TYPE_ORDER,
+  type ConfigProfile,
   type ConfigSection,
-  type Group,
   type MapRow,
   type Partner,
   type PartnerSpec,
@@ -49,6 +51,17 @@ function Toggle({ on, onClick }: { on: boolean; onClick: () => void }) {
   )
 }
 
+/* --------------------------- config helpers ----------------------------- */
+function initValues(schema: PartnerSpec): Record<string, unknown> {
+  const init: Record<string, unknown> = {}
+  schema.configs.forEach((c) => {
+    if (c.kind === "toggle") init[c.id] = c.default
+    else if (c.kind === "mapping") init[c.id] = []
+    else init[c.id] = ""
+  })
+  return init
+}
+
 /* ------------------------------- listing -------------------------------- */
 function Listing({
   configured,
@@ -57,7 +70,6 @@ function Listing({
   onAdd,
   onOpen,
   onToggleStatus,
-  onRemove,
 }: {
   configured: Partner[]
   activeType: string
@@ -65,7 +77,6 @@ function Listing({
   onAdd: () => void
   onOpen: (p: Partner) => void
   onToggleStatus: (id: number) => void
-  onRemove: (p: Partner) => void
 }) {
   const partnersForType = configured.filter((p) => p.type === activeType)
   return (
@@ -111,7 +122,7 @@ function Listing({
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">{activeType}</h1>
             <p className="mt-1 text-sm text-slate-500">
-              Manage authorization, configuration, and store mapping.
+              Manage authorization and per-group configuration.
             </p>
           </div>
           <button
@@ -128,13 +139,13 @@ function Listing({
               No {activeType.toLowerCase()} configured yet
             </div>
             <div className="text-sm text-slate-500">
-              Add a partner to set up authorization, configuration, and store mapping.
+              Add a partner to set up authorization and per-group configuration.
             </div>
           </div>
         ) : (
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             {partnersForType.map((p, i) => {
-              const outletCount = p.groups.reduce((a, g) => a + g.outlets.length, 0)
+              const outletCount = p.profiles.reduce((a, g) => a + g.outlets.length, 0)
               return (
                 <div
                   key={p.id}
@@ -152,8 +163,8 @@ function Listing({
                     <div>
                       <div className="text-[15px] font-semibold text-slate-900">{p.name}</div>
                       <div className="mt-0.5 text-xs text-slate-500">
-                        {p.groups.length} store group{p.groups.length !== 1 ? "s" : ""} · {outletCount}{" "}
-                        outlets
+                        {p.profiles.length} configuration{p.profiles.length !== 1 ? "s" : ""} ·{" "}
+                        {outletCount} outlet{outletCount !== 1 ? "s" : ""}
                       </div>
                     </div>
                   </button>
@@ -166,13 +177,6 @@ function Listing({
                       {p.enabled ? "Active" : "Paused"}
                     </span>
                     <Toggle on={p.enabled} onClick={() => onToggleStatus(p.id)} />
-                    <button
-                      onClick={() => onRemove(p)}
-                      aria-label={`Remove ${p.name} integration`}
-                      className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
                     <button
                       onClick={() => onOpen(p)}
                       aria-label={`Open ${p.name} integration`}
@@ -335,207 +339,383 @@ function MappingEditor({
   )
 }
 
-/* ---------------------------- store mapping ----------------------------- */
-function StoreMapping({
+/* ---------------------------- outlet picker ----------------------------- */
+function OutletPicker({
+  requiresBranchCode,
+  picked,
+  setPicked,
+  branchCodes,
+  setBranchCodes,
+  lockedInfo,
+}: {
+  requiresBranchCode: boolean
+  picked: Record<string, boolean>
+  setPicked: (p: Record<string, boolean>) => void
+  branchCodes: Record<string, string>
+  setBranchCodes: (b: Record<string, string>) => void
+  lockedInfo: Record<string, string>
+}) {
+  const [activeCity, setActiveCity] = useState(Object.keys(CITIES)[0])
+  return (
+    <div className="flex min-h-80 overflow-hidden rounded-xl border border-slate-200">
+      {/* city column */}
+      <div className="w-44 shrink-0 overflow-y-auto border-r border-slate-200">
+        {Object.keys(CITIES).map((c) => {
+          const total = CITIES[c].length
+          const avail = CITIES[c].filter((o) => lockedInfo[o] === undefined).length
+          return (
+            <button
+              key={c}
+              onClick={() => setActiveCity(c)}
+              className={`flex w-full items-center justify-between px-4 py-3 text-left text-sm ${
+                activeCity === c
+                  ? "bg-emerald-50 font-semibold text-emerald-700"
+                  : "font-medium text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              <span>{c}</span>
+              <span className="text-xs text-slate-400">
+                {avail}/{total}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      {/* outlet column */}
+      <div className="flex-1 overflow-y-auto">
+        {CITIES[activeCity].map((o) => {
+          const lockedIn = lockedInfo[o]
+          const isLocked = lockedIn !== undefined
+          const checked = !!picked[o]
+          const needsCode = requiresBranchCode && checked && !(branchCodes[o] && branchCodes[o].trim())
+          return (
+            <div
+              key={o}
+              className={`flex items-center justify-between border-b border-slate-100 px-4 py-3 ${
+                isLocked ? "opacity-50" : ""
+              }`}
+            >
+              <label
+                className={`flex flex-1 items-center gap-3 ${
+                  isLocked ? "cursor-not-allowed" : "cursor-pointer"
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  disabled={isLocked}
+                  checked={checked}
+                  onChange={() => setPicked({ ...picked, [o]: !checked })}
+                  className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                />
+                <span className="text-sm text-slate-800">{o}</span>
+                {isLocked && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">
+                    <Lock className="h-3 w-3" /> in &ldquo;{lockedIn}&rdquo;
+                  </span>
+                )}
+              </label>
+              {requiresBranchCode && checked && !isLocked && (
+                <input
+                  value={branchCodes[o] || ""}
+                  onChange={(e) => setBranchCodes({ ...branchCodes, [o]: e.target.value })}
+                  placeholder="Branch code *"
+                  className={`w-40 rounded-lg border px-3 py-1.5 text-xs outline-none focus:ring-2 ${
+                    needsCode
+                      ? "border-red-300 focus:border-red-500 focus:ring-red-100"
+                      : "border-slate-200 focus:border-emerald-500 focus:ring-emerald-100"
+                  }`}
+                />
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+/* --------------------------- profile editor ----------------------------- */
+function ProfileEditor({
   schema,
-  groups,
-  setGroups,
-  lockedOutlets,
+  otherProfiles,
+  initial,
+  onSave,
+  onCancel,
 }: {
   schema: PartnerSpec
-  groups: Group[]
-  setGroups: (g: Group[]) => void
-  lockedOutlets: Record<string, number>
+  otherProfiles: ConfigProfile[]
+  initial: ConfigProfile | null
+  onSave: (p: ConfigProfile) => void
+  onCancel: () => void
 }) {
-  const [building, setBuilding] = useState(false)
-  const [picked, setPicked] = useState<Record<string, boolean>>({})
-  const [branchCodes, setBranchCodes] = useState<Record<string, string>>({})
-  const [activeCity, setActiveCity] = useState(Object.keys(CITIES)[0])
-
   const requiresBranchCode = schema.storeMapping.branchCode
+  const [name, setName] = useState(initial?.name || "")
+  const [picked, setPicked] = useState<Record<string, boolean>>(() => {
+    const p: Record<string, boolean> = {}
+    initial?.outlets.forEach((o) => (p[o] = true))
+    return p
+  })
+  const [branchCodes, setBranchCodes] = useState<Record<string, string>>(
+    initial?.branchCodes || {},
+  )
+  const [values, setValues] = useState<Record<string, unknown>>(
+    initial?.values || initValues(schema),
+  )
+
+  // Outlets already claimed by OTHER profiles of this partner are locked so a
+  // store never resolves to two configurations.
+  const lockedInfo = useMemo(() => {
+    const m: Record<string, string> = {}
+    otherProfiles.forEach((pr) => pr.outlets.forEach((o) => (m[o] = pr.name)))
+    return m
+  }, [otherProfiles])
+
   const selectedOutlets = Object.keys(picked).filter((o) => picked[o])
-  // Foodics-style rule: every selected outlet must carry a non-empty branch code.
   const missingBranchCodes = requiresBranchCode
     ? selectedOutlets.filter((o) => !(branchCodes[o] && branchCodes[o].trim()))
     : []
   const canSave = selectedOutlets.length > 0 && missingBranchCodes.length === 0
 
-  const reset = () => {
-    setBuilding(false)
-    setPicked({})
-    setBranchCodes({})
-  }
-
   const commit = () => {
     if (!canSave) return
     const codes: Record<string, string> = {}
     if (requiresBranchCode) selectedOutlets.forEach((o) => (codes[o] = branchCodes[o].trim()))
-    setGroups([...groups, { name: `Store group ${groups.length + 1}`, outlets: selectedOutlets, branchCodes: codes }])
-    reset()
+    onSave({
+      id: initial?.id || `prof-${Date.now()}`,
+      name: name.trim() || `Configuration ${otherProfiles.length + 1}`,
+      outlets: selectedOutlets,
+      branchCodes: codes,
+      values,
+    })
+  }
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="mb-4">
+        <label className="mb-1.5 block text-sm font-semibold text-slate-700">
+          Configuration name
+        </label>
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="e.g. Delhi NCR — v2 menu"
+          className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+        />
+      </div>
+
+      {/* Applies to — outlet assignment */}
+      <div className="mb-2 flex items-center gap-2">
+        <Store className="h-4 w-4 text-emerald-600" />
+        <h3 className="text-sm font-bold text-slate-900">Applies to these outlets</h3>
+      </div>
+      <p className="mb-3 text-xs text-slate-500">
+        These outlets will use the values below. An outlet can belong to only one configuration.
+      </p>
+
+      {requiresBranchCode && (
+        <div className="mb-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800">
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            A branch code is required for every selected outlet. You can&apos;t save this
+            configuration until each one is filled in.
+          </span>
+        </div>
+      )}
+
+      <OutletPicker
+        requiresBranchCode={requiresBranchCode}
+        picked={picked}
+        setPicked={setPicked}
+        branchCodes={branchCodes}
+        setBranchCodes={setBranchCodes}
+        lockedInfo={lockedInfo}
+      />
+
+      {requiresBranchCode && selectedOutlets.length > 0 && missingBranchCodes.length > 0 && (
+        <div className="mt-3 text-xs font-medium text-red-600">
+          {missingBranchCodes.length} selected outlet
+          {missingBranchCodes.length !== 1 ? "s are" : " is"} missing a branch code.
+        </div>
+      )}
+
+      {/* Configuration values */}
+      <div className="mb-3 mt-6 flex items-center gap-2">
+        <Layers className="h-4 w-4 text-emerald-600" />
+        <h3 className="text-sm font-bold text-slate-900">Configuration values</h3>
+      </div>
+      {schema.configs.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-500">
+          No configurable values for this partner.
+        </div>
+      ) : (
+        schema.configs.map((section) => (
+          <ConfigCard
+            key={section.id}
+            section={section}
+            value={values[section.id]}
+            onChange={(v) => setValues({ ...values, [section.id]: v })}
+          />
+        ))
+      )}
+
+      <div className="mt-4 flex justify-end gap-3">
+        <button
+          onClick={onCancel}
+          className="rounded-full border border-slate-200 px-5 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+        >
+          Cancel
+        </button>
+        <button
+          onClick={commit}
+          disabled={!canSave}
+          className="rounded-full bg-amber-500 px-6 py-2.5 text-sm font-semibold text-white hover:bg-amber-600 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
+        >
+          Save configuration
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/* ----------------------- configuration step ----------------------------- */
+function ConfigurationStep({
+  schema,
+  profiles,
+  setProfiles,
+}: {
+  schema: PartnerSpec
+  profiles: ConfigProfile[]
+  setProfiles: (p: ConfigProfile[]) => void
+}) {
+  // null = list view; "new" = creating; number = editing that index
+  const [editing, setEditing] = useState<"new" | number | null>(null)
+
+  const summarize = (pr: ConfigProfile) => {
+    const parts: string[] = []
+    schema.configs.forEach((c) => {
+      const v = pr.values[c.id]
+      if (c.kind === "select" && v) parts.push(`${c.title}: ${v}`)
+      else if (c.kind === "text" && v) parts.push(`${c.title}: ${v}`)
+      else if (c.kind === "toggle") parts.push(`${c.title}: ${v ? "On" : "Off"}`)
+      else if (c.kind === "mapping") {
+        const rows = (v as MapRow[]) || []
+        if (rows.length) parts.push(`${c.title}: ${rows.length}`)
+      }
+    })
+    return parts
+  }
+
+  if (editing !== null) {
+    const initial = editing === "new" ? null : profiles[editing]
+    const otherProfiles = editing === "new" ? profiles : profiles.filter((_, i) => i !== editing)
+    return (
+      <div>
+        <h2 className="mb-1 text-lg font-bold text-slate-900">
+          {editing === "new" ? "New configuration" : "Edit configuration"}
+        </h2>
+        <p className="mb-4 text-sm text-slate-500">
+          Set values for a specific group of outlets.
+        </p>
+        <ProfileEditor
+          schema={schema}
+          otherProfiles={otherProfiles}
+          initial={initial}
+          onCancel={() => setEditing(null)}
+          onSave={(profile) => {
+            if (editing === "new") setProfiles([...profiles, profile])
+            else setProfiles(profiles.map((p, i) => (i === editing ? profile : p)))
+            setEditing(null)
+          }}
+        />
+      </div>
+    )
   }
 
   return (
     <div>
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-lg font-bold text-slate-900">Store mapping</h2>
-        {!building && (
-          <button
-            onClick={() => setBuilding(true)}
-            className="inline-flex items-center gap-2 rounded-full bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
-          >
-            <Plus className="h-4 w-4" /> New group
-          </button>
-        )}
+      <div className="mb-1 flex items-center justify-between">
+        <h2 className="text-lg font-bold text-slate-900">Configuration</h2>
+        <button
+          onClick={() => setEditing("new")}
+          className="inline-flex items-center gap-2 rounded-full bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+        >
+          <Plus className="h-4 w-4" /> New configuration
+        </button>
       </div>
+      <p className="mb-4 text-sm text-slate-500">
+        Each configuration applies a distinct set of values to its own group of outlets.
+      </p>
 
-      {!building && groups.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center">
-          <div className="mb-1 text-base font-semibold text-slate-900">No store groups yet</div>
+      {profiles.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
+          <Layers className="mx-auto mb-3 h-8 w-8 text-slate-300" />
+          <div className="mb-1 text-base font-semibold text-slate-900">No configurations yet</div>
           <div className="text-sm text-slate-500">
-            Create a group to apply this configuration to a set of outlets.
+            Create a configuration to apply values to a group of outlets.
           </div>
         </div>
-      )}
-
-      {!building &&
-        groups.map((g, i) => (
-          <div key={i} className="mb-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="flex items-center justify-between">
-              <div className="text-[15px] font-semibold text-slate-900">{g.name}</div>
-              <button
-                onClick={() => setGroups(groups.filter((_, j) => j !== i))}
-                className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm font-medium text-red-600 hover:bg-red-50"
-              >
-                <Trash2 className="h-3.5 w-3.5" /> Remove
-              </button>
-            </div>
-            <div className="mt-1 text-xs text-slate-500">
-              {g.outlets.length} outlets{requiresBranchCode ? " · branch codes set" : ""}
-            </div>
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {g.outlets.map((o) => (
-                <span
-                  key={o}
-                  className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-700"
-                >
-                  {o}
-                  {requiresBranchCode && g.branchCodes[o] ? ` · ${g.branchCodes[o]}` : ""}
-                </span>
-              ))}
-            </div>
-          </div>
-        ))}
-
-      {building && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          {requiresBranchCode && (
-            <div className="mb-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800">
-              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>
-                A branch code is required for every selected outlet. You can&apos;t save this group
-                until each one is filled in.
-              </span>
-            </div>
-          )}
-
-          <div className="flex min-h-80 overflow-hidden rounded-xl border border-slate-200">
-            {/* city column */}
-            <div className="w-44 shrink-0 overflow-y-auto border-r border-slate-200">
-              {Object.keys(CITIES).map((c) => {
-                const total = CITIES[c].length
-                const avail = CITIES[c].filter((o) => lockedOutlets[o] === undefined).length
-                return (
-                  <button
-                    key={c}
-                    onClick={() => setActiveCity(c)}
-                    className={`flex w-full items-center justify-between px-4 py-3 text-left text-sm ${
-                      activeCity === c
-                        ? "bg-emerald-50 font-semibold text-emerald-700"
-                        : "font-medium text-slate-600 hover:bg-slate-50"
-                    }`}
-                  >
-                    <span>{c}</span>
-                    <span className="text-xs text-slate-400">
-                      {avail}/{total}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-            {/* outlet column */}
-            <div className="flex-1 overflow-y-auto">
-              {CITIES[activeCity].map((o) => {
-                const lockedInGroup = lockedOutlets[o]
-                const isLocked = lockedInGroup !== undefined
-                const checked = !!picked[o]
-                const needsCode = requiresBranchCode && checked && !(branchCodes[o] && branchCodes[o].trim())
-                return (
-                  <div
-                    key={o}
-                    className={`flex items-center justify-between border-b border-slate-100 px-4 py-3 ${
-                      isLocked ? "opacity-50" : ""
-                    }`}
-                  >
-                    <label
-                      className={`flex flex-1 items-center gap-3 ${
-                        isLocked ? "cursor-not-allowed" : "cursor-pointer"
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        disabled={isLocked}
-                        checked={checked}
-                        onChange={() => setPicked({ ...picked, [o]: !checked })}
-                        className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-                      />
-                      <span className="text-sm text-slate-800">{o}</span>
-                      {isLocked && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">
-                          <Lock className="h-3 w-3" /> in &ldquo;{groups[lockedInGroup].name}&rdquo;
-                        </span>
-                      )}
-                    </label>
-                    {requiresBranchCode && checked && !isLocked && (
-                      <input
-                        value={branchCodes[o] || ""}
-                        onChange={(e) => setBranchCodes({ ...branchCodes, [o]: e.target.value })}
-                        placeholder="Branch code *"
-                        className={`w-40 rounded-lg border px-3 py-1.5 text-xs outline-none focus:ring-2 ${
-                          needsCode
-                            ? "border-red-300 focus:border-red-500 focus:ring-red-100"
-                            : "border-slate-200 focus:border-emerald-500 focus:ring-emerald-100"
-                        }`}
-                      />
-                    )}
+      ) : (
+        profiles.map((pr, i) => {
+          const chips = summarize(pr)
+          return (
+            <div
+              key={pr.id}
+              className="mb-3 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+            >
+              <div className="flex items-start justify-between gap-4 px-5 py-4">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[15px] font-bold text-slate-900">{pr.name}</div>
+                  <div className="mt-0.5 text-xs text-slate-500">
+                    {pr.outlets.length} outlet{pr.outlets.length !== 1 ? "s" : ""}
+                    {schema.storeMapping.branchCode ? " · branch codes set" : ""}
                   </div>
-                )
-              })}
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    onClick={() => setEditing(i)}
+                    className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-emerald-700 hover:bg-emerald-50"
+                  >
+                    <Pencil className="h-3.5 w-3.5" /> Edit
+                  </button>
+                  <button
+                    onClick={() => setProfiles(profiles.filter((_, j) => j !== i))}
+                    aria-label={`Remove ${pr.name}`}
+                    className="rounded-lg p-2 text-red-500 hover:bg-red-50"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+              <div className="border-t border-slate-100 px-5 py-3">
+                <div className="mb-2 flex flex-wrap gap-1.5">
+                  {pr.outlets.map((o) => (
+                    <span
+                      key={o}
+                      className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-700"
+                    >
+                      {o}
+                      {schema.storeMapping.branchCode && pr.branchCodes[o]
+                        ? ` · ${pr.branchCodes[o]}`
+                        : ""}
+                    </span>
+                  ))}
+                </div>
+                {chips.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {chips.map((c) => (
+                      <span
+                        key={c}
+                        className="rounded-full border border-emerald-100 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700"
+                      >
+                        {c}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-
-          {requiresBranchCode && selectedOutlets.length > 0 && missingBranchCodes.length > 0 && (
-            <div className="mt-3 text-xs font-medium text-red-600">
-              {missingBranchCodes.length} selected outlet
-              {missingBranchCodes.length !== 1 ? "s are" : " is"} missing a branch code.
-            </div>
-          )}
-
-          <div className="mt-4 flex justify-end gap-3">
-            <button
-              onClick={reset}
-              className="rounded-full border border-slate-200 px-5 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={commit}
-              disabled={!canSave}
-              className="rounded-full bg-amber-500 px-6 py-2.5 text-sm font-semibold text-white hover:bg-amber-600 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
-            >
-              Save group
-            </button>
-          </div>
-        </div>
+          )
+        })
       )}
     </div>
   )
@@ -561,30 +741,15 @@ function PartnerModal({
 
   const [auth, setAuth] = useState<Record<string, string>>(existing?.auth || {})
   const [revealedAuth, setRevealedAuth] = useState<Record<string, boolean>>({})
-  const [configs, setConfigs] = useState<Record<string, unknown>>(existing?.configs || {})
-  const [groups, setGroups] = useState<Group[]>(existing?.groups || [])
+  const [profiles, setProfiles] = useState<ConfigProfile[]>(existing?.profiles || [])
 
   const chooseName = (name: string) => {
     setPartnerName(name)
-    const s = PARTNER_SCHEMA[type][name]
-    const init: Record<string, unknown> = {}
-    s.configs.forEach((c) => {
-      if (c.kind === "toggle") init[c.id] = c.default
-      else if (c.kind === "mapping") init[c.id] = []
-      else init[c.id] = ""
-    })
-    setConfigs(init)
     setAuth({})
-    setGroups([])
+    setProfiles([])
   }
 
   const partnerOptions = Object.keys(PARTNER_SCHEMA[type] || {})
-
-  const lockedOutlets = useMemo(() => {
-    const m: Record<string, number> = {}
-    groups.forEach((g, gi) => g.outlets.forEach((o) => (m[o] = gi)))
-    return m
-  }, [groups])
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
@@ -611,8 +776,7 @@ function PartnerModal({
                   type,
                   name: partnerName,
                   auth,
-                  configs,
-                  groups,
+                  profiles,
                   enabled: existing?.enabled ?? true,
                 })
               }
@@ -733,71 +897,11 @@ function PartnerModal({
               </div>
             )}
 
-            {/* STEP 2 — Configuration (each config = its own section) */}
+            {/* STEP 2 — Configuration (per-group profiles) */}
             {partnerName && schema && step === 1 && (
-              <div>
-                <h2 className="mb-4 text-lg font-bold text-slate-900">Configuration</h2>
-                {schema.configs.length === 0 ? (
-                  <div className="rounded-2xl border border-slate-200 bg-white px-6 py-10 text-center">
-                    <div className="mb-1 text-base font-semibold text-slate-900">
-                      No configuration needed
-                    </div>
-                    <div className="text-sm text-slate-500">
-                      {partnerName} works out of the box — jump to store mapping.
-                    </div>
-                  </div>
-                ) : (
-                  schema.configs.map((section) => (
-                    <ConfigCard
-                      key={section.id}
-                      section={section}
-                      value={configs[section.id]}
-                      onChange={(v) => setConfigs({ ...configs, [section.id]: v })}
-                    />
-                  ))
-                )}
-              </div>
-            )}
-
-            {/* STEP 3 — Store Mapping */}
-            {partnerName && schema && step === 2 && (
-              <StoreMapping
-                schema={schema}
-                groups={groups}
-                setGroups={setGroups}
-                lockedOutlets={lockedOutlets}
-              />
+              <ConfigurationStep schema={schema} profiles={profiles} setProfiles={setProfiles} />
             )}
           </div>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-/* -------------------------- removal confirmation ------------------------- */
-function RemoveIntegrationModal({
-  partner,
-  onCancel,
-  onConfirm,
-}: {
-  partner: Partner
-  onCancel: () => void
-  onConfirm: () => void
-}) {
-  return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-      <div role="dialog" aria-modal="true" aria-labelledby="remove-title" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
-        <div className="flex h-11 w-11 items-center justify-center rounded-full bg-red-50 text-red-600">
-          <Trash2 className="h-5 w-5" />
-        </div>
-        <h2 id="remove-title" className="mt-4 text-lg font-bold text-slate-900">Remove integration?</h2>
-        <p className="mt-2 text-sm leading-6 text-slate-500">
-          This will remove <span className="font-semibold text-slate-700">{partner.name}</span>, its credentials, configuration, and store mappings from this dashboard.
-        </p>
-        <div className="mt-6 flex justify-end gap-3">
-          <button onClick={onCancel} className="rounded-full border border-slate-200 px-5 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
-          <button onClick={onConfirm} className="rounded-full bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-700">Remove integration</button>
         </div>
       </div>
     </div>
@@ -810,7 +914,6 @@ export default function Dashboard() {
   const [activeType, setActiveType] = useState("POS Integrations")
   const [configured, setConfigured] = useState<Partner[]>(INITIAL_PARTNERS)
   const [modal, setModal] = useState<{ type: string; existing: Partner | null } | null>(null)
-  const [removeTarget, setRemoveTarget] = useState<Partner | null>(null)
 
   const savePartner = (p: Partial<Partner> & { type: string; name: string }) => {
     setConfigured((prev) => {
@@ -867,7 +970,6 @@ export default function Dashboard() {
           onToggleStatus={(id) =>
             setConfigured((prev) => prev.map((x) => (x.id === id ? { ...x, enabled: !x.enabled } : x)))
           }
-          onRemove={(p) => setRemoveTarget(p)}
         />
       </main>
 
@@ -878,16 +980,6 @@ export default function Dashboard() {
           configured={configured}
           onClose={() => setModal(null)}
           onSave={savePartner}
-        />
-      )}
-      {removeTarget && (
-        <RemoveIntegrationModal
-          partner={removeTarget}
-          onCancel={() => setRemoveTarget(null)}
-          onConfirm={() => {
-            setConfigured((prev) => prev.filter((p) => p.id !== removeTarget.id))
-            setRemoveTarget(null)
-          }}
         />
       )}
     </div>
