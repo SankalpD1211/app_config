@@ -6,8 +6,9 @@ import './globals.css'
 const nunito = Nunito({ subsets: ['latin'], variable: '--font-nunito' })
 
 export const metadata: Metadata = {
-  title: 'v0 App',
-  description: 'Created with v0',
+  title: 'App Config — Partner Setup',
+  description:
+    'Brand-level partner configuration: authorization, per-config sections, and store mapping.',
   generator: 'v0.app',
   icons: {
     icon: [
