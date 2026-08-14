@@ -1,8 +1,10 @@
 /* ============================================================================
    PARTNER CONFIG — shared schema, data model, and helpers.
-   Structure per partner: Authorization -> Configuration -> Store Mapping.
-   In Configuration, every configuration is its own section (no "default vs
-   personalized" grouping). Default integration on/off actions are removed.
+   Structure per partner: Authorization -> Configuration.
+   Configuration is scoped per outlet group via "configuration profiles": each
+   profile owns a set of outlets AND the config values for those outlets. An
+   outlet belongs to at most one profile per partner, so store mapping lives
+   inside configuration rather than as a separate step.
    ========================================================================== */
 
 export type FieldItem = {
@@ -263,18 +265,28 @@ export const CITIES: Record<string, string[]> = {
 
 export const BRANDS = ["Biggies Burger", "AOD Signature", "Donut Co."]
 
-export const STEPS = ["Authorization", "Configuration", "Store Mapping"]
+export const STEPS = ["Authorization", "Configuration"]
 
 export type MapRow = Record<string, string>
-export type Group = { name: string; outlets: string[]; branchCodes: Record<string, string> }
+
+/* A configuration profile scopes a full set of config values to a group of
+   outlets. The same outlet can only belong to ONE profile per partner, so a
+   given store always resolves to exactly one configuration. */
+export type ConfigProfile = {
+  id: string
+  name: string
+  outlets: string[]
+  branchCodes: Record<string, string>
+  values: Record<string, unknown>
+}
+
 export type Partner = {
   id: number
   type: string
   name: string
   enabled: boolean
   auth: Record<string, string>
-  configs: Record<string, unknown>
-  groups: Group[]
+  profiles: ConfigProfile[]
 }
 
 export const INITIAL_PARTNERS: Partner[] = [
@@ -284,13 +296,32 @@ export const INITIAL_PARTNERS: Partner[] = [
     name: "Foodics",
     enabled: true,
     auth: { apiKey: "fdc_live_9f3a", token: "tok_88af12" },
-    configs: {
-      payments: [{ mode: "Cash", source: "Website", service: "Delivery" }],
-      tags: [{ tag: "VIP", source: "Mobile App", service: "Dining" }],
-      menuVersion: "v2",
-      customerId: [{ customerId: "CUST-1001", source: "Website" }],
-    },
-    groups: [{ name: "Delhi NCR", outlets: ["Rohini - 31 sec", "prashant"], branchCodes: { "Rohini - 31 sec": "BR-001", prashant: "BR-002" } }],
+    profiles: [
+      {
+        id: "prof-1",
+        name: "Delhi NCR — v2 menu",
+        outlets: ["Rohini - 31 sec", "prashant"],
+        branchCodes: { "Rohini - 31 sec": "BR-001", prashant: "BR-002" },
+        values: {
+          payments: [{ mode: "Cash", source: "Website", service: "Delivery" }],
+          tags: [{ tag: "VIP", source: "Mobile App", service: "Dining" }],
+          menuVersion: "v2",
+          customerId: [{ customerId: "CUST-1001", source: "Website" }],
+        },
+      },
+      {
+        id: "prof-2",
+        name: "Bengaluru — v1 menu",
+        outlets: ["Koramangala"],
+        branchCodes: { Koramangala: "BR-101" },
+        values: {
+          payments: [{ mode: "M-Pesa", source: "Mobile App", service: "Takeaway" }],
+          tags: [],
+          menuVersion: "v1",
+          customerId: [],
+        },
+      },
+    ],
   },
   {
     id: 2,
@@ -298,7 +329,14 @@ export const INITIAL_PARTNERS: Partner[] = [
     name: "Zomato",
     enabled: true,
     auth: { apiKey: "zmt_key_2210", token: "zmt_tok_5521", secret: "zmt_sec_7781", baseUrl: "https://api.zomato.com" },
-    configs: { paneerComposite: "PNR-COMP-01", cheeseComposite: "CHZ-COMP-02" },
-    groups: [],
+    profiles: [
+      {
+        id: "prof-1",
+        name: "All outlets",
+        outlets: ["Andheri", "Bandra"],
+        branchCodes: {},
+        values: { paneerComposite: "PNR-COMP-01", cheeseComposite: "CHZ-COMP-02" },
+      },
+    ],
   },
 ]
